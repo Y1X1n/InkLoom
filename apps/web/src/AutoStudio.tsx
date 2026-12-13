@@ -390,7 +390,18 @@ export function AutoStudio({
                       checked={run.approved}
                       onChange={(e) => run.authorize(e.target.checked)}
                     />
-                    允许本次自动创作
+                    <span>
+                      允许本次自动创作
+                      {run.prepared.candidate && run.models.active && (
+                        <span data-testid="auto-consent-scope">
+                          <small>
+                            发送本书内容至 {providerNames[run.prepared.candidate.request.provider]}{' '}
+                            · {run.models.active.model}
+                          </small>
+                          <small>最多 {run.prepared.candidate.limit} 次请求 · 可能收费</small>
+                        </span>
+                      )}
+                    </span>
                   </label>
                 )}
                 <div className="actions">

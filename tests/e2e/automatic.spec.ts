@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { backup, button, editor, importJson, saved, title, write } from './book.js'
 import {
+  alternate,
   type FakeProvider,
   generationRoute,
   model,
@@ -328,4 +329,50 @@ test.describe('自动创作中切换凭据', () => {
     expect(book).toMatchObject({ autopilot: { status: 'paused', completed: 1 } })
     expect(provider.calls).toHaveLength(2)
   })
+})
+
+test('320px 长总纲：同屏确认服务商、模型、最多请求数和费用，续写按剩余章数授权', async ({
+  ai: { page, provider },
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const summary = dialog(page).getByTestId('auto-consent-scope')
+  async function checkScope(label: string, vendor: string, id: string, limit: number) {
+    await expect(summary).toContainText(`发送本书内容至 ${vendor} · ${id}`)
+    await expect(summary).toContainText(`最多 ${limit} 次请求 · 可能收费`)
+    await expect(consent(page)).not.toBeChecked()
+    await expect(action(page, label)).toBeDisabled()
+    // Viewport assertions must not scroll to a disclosure elsewhere in the dialog.
+    for (const control of [consent(page), summary, action(page, label)]) {
+      await expect(control).toBeInViewport({ ratio: 0.98 })
+    }
+  }
+  await prepare(page)
+  await checkScope('开始创作', 'OpenAI', model, 4)
+  await authorize(page)
+  const longPlan = {
+    ...plan,
+    chapters: plan.chapters.map((ch) => ({
+      ...ch,
+      summary: ch.summary + '追查旧车站的收件记录。'.repeat(16),
+    })),
+  }
+  await deliver(provider, 1, JSON.stringify(longPlan), premise)
+  await deliver(provider, 2, bodies[0] ?? '', '没有失主')
+  const writing = await provider.request(3)
+  await action(page, '暂停创作').click()
+  await expect.poll(() => writing.signal?.aborted || writing.cancelled).toBe(true)
+  await expect(action(page, '继续创作')).toBeVisible()
+  await page.reload()
+  await button(page, '继续创作').click()
+  await expect(dialog(page).getByTestId('auto-budget')).not.toBeInViewport()
+  await checkScope('继续创作', 'OpenAI', model, 2)
+  await consent(page).check()
+  await dialog(page).getByRole('combobox', { name: 'AI 模型' }).selectOption('deepseek')
+  await checkScope('继续创作', 'DeepSeek', alternate, 2)
+  await authorize(page, '继续创作')
+  const resumed = await provider.request(4)
+  expect(resumed.payload.model).toBe(alternate)
+  await action(page, '暂停创作').click()
+  await expect.poll(() => resumed.signal?.aborted || resumed.cancelled).toBe(true)
+  await checkScope('继续创作', 'DeepSeek', alternate, 2)
 })
