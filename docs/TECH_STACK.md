@@ -1,5 +1,7 @@
 # InkLoom（墨织）— 技术栈选型与论证 (TECH_STACK)
 
+> 选型方案。下列版本和运行方式是设计参考，安装时请按当前项目的清单和锁文件执行。本机示例端口已随工作台更新，当前可用范围见 [README](../README.md)。
+
 | 文档属性 | 内容 |
 | :--- | :--- |
 | **文档版本** | v1.0.0 |
@@ -40,7 +42,7 @@
 | **Token 计数** | **js-tiktoken + CJK 校准器** | `js-tiktoken 1.x` | 本地离线计算上下文各槽位 Token 预算，零网络耗时；对非 OpenAI 模型叠加安全系数（1.1x）防越界 | 依赖云端 CountTokens 接口（引入额外网络往返延迟，无法实现上下文面板实时拖动反馈） |
 | **密钥加密** | **Node.js `node:crypto` (AES-256-GCM)** | Node 内置 | 认证加密本地存储用户 BYOK API Key，每次加密使用独立随机 96-bit IV + AuthTag，杜绝第三方弱加密依赖 | 明文存 SQLite 或前端 `localStorage`（严重安全隐患，存在 XSS 或数据库备份泄露密钥风险） |
 | **测试体系** | **Vitest + Testing Library + Playwright** | Vitest `3.x` / PW `1.50+` | Vitest 毫秒级单元测试 `packages/core` 与 `:memory:` SQLite 集成测试；Playwright 覆盖画布交互、分支采纳与 Mock SSE 流式写作 E2E | Jest（ESM + TypeScript 配置繁琐且执行较慢） |
-| **容器与部署** | **Docker (Multi-stage `node:22-slim`)** | Docker Compose v2 | 单镜像同时内置服务端与前端静态资源，仅暴露单端口（默认 `3721`）与单持久化数据卷 `/data` | 前后端双容器 + Nginx + DB 四容器编排（显著抬高个人作者自部署门槛） |
+| **容器与部署** | **Docker (Multi-stage `node:22-slim`)** | Docker Compose v2 | 单镜像同时内置服务端与前端静态资源，仅暴露单端口（默认 `13721`）与单持久化数据卷 `/data` | 前后端双容器 + Nginx + DB 四容器编排（显著抬高个人作者自部署门槛） |
 
 ---
 
@@ -75,7 +77,7 @@
 flowchart LR
     Core["统一代码库 (Monorepo)\nReact SPA + Hono Local API + SQLite"]
 
-    Mode1["形态 1 (MVP): 本机一键启动\npnpm start -> 127.0.0.1:3721\n数据落盘 ~/.inkloom/data/"]
+    Mode1["形态 1 (MVP): 本机一键启动\npnpm start -> 127.0.0.1:13721\n数据落盘 ~/.inkloom/data/"]
     Mode2["形态 2 (MVP): Docker 单容器自部署\ndocker compose up -d\n挂载单卷 /data"]
     Mode3["形态 3 (Phase 3): 桌面客户端\nTauri / Electron 外壳\n内嵌 Local API (随机端口+会话Token)\nOS Keychain 托管主密钥"]
 

@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# The platform-specific esbuild binary is provided as an optional dependency.
+ignoredBuiltDependencies:
+  - esbuild

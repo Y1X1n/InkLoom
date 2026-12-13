@@ -1,0 +1,55 @@
+# Dependencies, build outputs and caches
+node_modules/
+.pnpm-store/
+.turbo/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+.cache/
+*.log
+*.log.*
+
+# Local-only work and previews
+.work/
+.tmp/
+tmp/
+temp/
+preview/
+previews/
+playwright-report/
+test-results/
+blob-report/
+/tests/e2e/.results/
+/tests/e2e/.sandbox/
+
+# Manuscripts, local databases, secrets and backup files
+.inkloom/
+data/
+backups/
+*.inkloom.json
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.bak
+.env
+.env.*
+!.env.example
+.master.key
+*.key
+*.pem
+*.pfx
+*.p12
+.npmrc
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~
