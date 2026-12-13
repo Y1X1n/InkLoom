@@ -34,6 +34,8 @@ test('AI launcher: Enter and 0 keep all providers disabled; inherited environmen
     INKLOOM_OPENAI_MODEL: 'demo',
     INKLOOM_DEEPSEEK_API_KEY: 'dummy',
     INKLOOM_DEEPSEEK_MODEL: 'demo',
+    OPENAI_API_KEY: 'dummy',
+    DEEPSEEK_API_KEY: 'dummy',
     OTHER: 'preserved',
   }
   clearProviders(env)
@@ -45,7 +47,14 @@ test('AI launcher: require a real raw terminal, refuse secrets on the command li
   const { input, output } = terminal(['1'])
   input.setRawMode = () => {}
   await assert.rejects(promptProvider(input, output), /交互终端/)
-  await assert.rejects(launch(['--key', 'synthetic-token'], input, output), /不接受命令行/)
+  for (const args of [
+    ['--key', 'synthetic-token'],
+    ['--port', '13722'],
+    ['--open', '--terminal'],
+    ['--env-file'],
+  ]) {
+    await assert.rejects(launch(args, input, output), /不接受命令行/)
+  }
 })
 
 test('AI launcher: suppress all model and key echo, restore terminal and reject interrupted input', async () => {

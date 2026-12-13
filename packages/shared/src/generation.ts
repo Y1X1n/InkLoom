@@ -44,7 +44,12 @@ export const generationRequestSchema = z
       .max(GENERATION_LIMITS.outputTokens),
   })
   .strict()
+export const autoTaskSchema = z.enum(['plan', 'chapter'])
+export const autoRequestSchema = generationRequestSchema.extend({ task: autoTaskSchema })
+export type AutoRequest = z.infer<typeof autoRequestSchema>
 export const aiRequestSchema = generationRequestSchema.extend({
+  task: z.union([generationTaskSchema, autoTaskSchema]),
+  configId: z.string().uuid(),
   provider: z.enum(['openai', 'deepseek']),
 })
 export type GenerationRequest = z.infer<typeof generationRequestSchema>

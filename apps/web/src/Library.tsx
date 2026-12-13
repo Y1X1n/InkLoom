@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   BookOpen,
   ChevronRight,
-  CloudOff,
   Download,
   FileJson,
   FileText,
@@ -11,11 +10,13 @@ import {
   Library,
   Plus,
   Search,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { download } from './files'
+import { SettingsButton } from './Models'
 import { Snapshots } from './Snapshots'
 import type { Workspace } from './useManuscript'
 
@@ -29,6 +30,7 @@ export function Brand() {
   )
 }
 export function Landing({
+  compose,
   snapshots,
   create,
   importBook,
@@ -36,6 +38,7 @@ export function Landing({
   showShelf,
   hasBooks,
 }: {
+  compose: (idea: string) => void
   snapshots: () => void
   create: () => void
   importBook: () => void
@@ -43,31 +46,47 @@ export function Landing({
   showShelf: () => void
   hasBooks: boolean
 }) {
+  const [idea, setIdea] = useState('')
   return (
     <div className="landing">
       <header>
         <Brand />
-        <span className="local-tag">
-          <CloudOff size={15} /> 本地书架 · AI 逐次授权
-        </span>
+        <SettingsButton />
       </header>
       <main className="welcome">
         <section className="intro">
           <div className="kicker">
-            <span /> 长篇小说创作台
+            <span /> AI 小说创作台
           </div>
           <h1>
-            一条主线，
+            一个点子，
             <br />
-            许多种<em>可能。</em>
+            写成<em>一本书。</em>
           </h1>
           <p>
-            让 AI 从你的设定出发，构思、续写、改写。
+            输入故事创意，AI 自动拟定总纲、逐章写作。
             <br />
-            在画布上试写不同结局，采纳前不改原稿。
+            你可以随时暂停，回到画布修改和导出。
           </p>
+          <div className="idea-box">
+            <textarea
+              aria-label="故事创意"
+              rows={3}
+              maxLength={2000}
+              value={idea}
+              onChange={(e) => setIdea(e.target.value)}
+              placeholder="例如：失物招领处收到了明天才会丢失的钥匙……"
+            />
+            <div>
+              <small>确认前不会调用模型</small>
+              <button type="button" className="btn primary" onClick={() => compose(idea)}>
+                <Sparkles />
+                一键创作
+              </button>
+            </div>
+          </div>
           <div className="launch-actions">
-            <button type="button" className="btn primary" onClick={create}>
+            <button type="button" className="btn" onClick={create}>
               <Plus />
               新建作品
             </button>
@@ -180,8 +199,14 @@ export function Dialog({
     </dialog>
   )
 }
-type BooksProps = { lib: Workspace; close: () => void; create: () => void; importBook: () => void }
-export function Shelf({ lib, close, create, importBook }: BooksProps) {
+type BooksProps = {
+  lib: Workspace
+  close: () => void
+  create: () => void
+  compose: () => void
+  importBook: () => void
+}
+export function Shelf({ lib, close, create, compose, importBook }: BooksProps) {
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     void lib.refresh()
@@ -189,7 +214,11 @@ export function Shelf({ lib, close, create, importBook }: BooksProps) {
   return (
     <div className="stack">
       <div className="actions">
-        <button type="button" className="btn primary" onClick={create}>
+        <button type="button" className="btn primary" onClick={compose}>
+          <Sparkles />
+          一键创作
+        </button>
+        <button type="button" className="btn" onClick={create}>
           <Plus />
           新建作品
         </button>

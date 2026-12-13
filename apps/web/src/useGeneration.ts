@@ -9,14 +9,9 @@ import {
   type StoryNode,
 } from '@inkloom/core'
 import type { AiRequest } from '@inkloom/shared'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import {
-  friendlyFailure,
-  generate,
-  type Provider,
-  type ProviderId,
-  readProviders,
-} from './aiTransport'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { friendlyFailure, generate } from './aiTransport'
+import { useProviders } from './Models'
 import { nextId, type Workspace } from './useManuscript'
 
 export type ProseRange = { start: number; end: number }
@@ -27,30 +22,6 @@ export type WriterInput = {
   selection: ProseRange | null
   readSelection: () => ProseRange | null
   onAccept: (task: GenerationTask) => void
-}
-
-function useProviders() {
-  const [providers, setProviders] = useState<Provider[]>([])
-  const [chosen, choose] = useState<ProviderId | null>(null)
-  const [problem, setProblem] = useState('')
-  const [loading, setLoading] = useState(true)
-  useEffect(() => {
-    const controller = new AbortController()
-    void readProviders(controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setProviders(data)
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setProblem(friendlyFailure(error))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-    return () => controller.abort()
-  }, [])
-  const active =
-    providers.find((p) => p.configured && p.id === chosen) ?? providers.find((p) => p.configured)
-  return { providers, choose, active, loading, problem }
 }
 
 type Candidate = {
@@ -85,6 +56,7 @@ export function useGeneration({
   const operation = useRef<AbortController | null>(null)
   const range = task === 'rewrite' ? selection : null
   const provider = models.active?.id
+  const configId = models.active?.configId
 
   const prepared = useMemo(() => {
     try {
@@ -101,15 +73,16 @@ export function useGeneration({
           : task === 'outline'
             ? chapter.beats.join('\n')
             : chapter.contentMd.slice(-500)
-      const candidate: Candidate | null = provider
-        ? {
-            request: { provider, ...plan.request },
-            plan,
-            version: lib.version,
-            selection: range,
-            original,
-          }
-        : null
+      const candidate: Candidate | null =
+        provider && configId
+          ? {
+              request: { provider, configId, ...plan.request },
+              plan,
+              version: lib.version,
+              selection: range,
+              original,
+            }
+          : null
       return { plan, candidate, original }
     } catch (error) {
       return {
@@ -119,7 +92,7 @@ export function useGeneration({
             : '内容过长或格式有误，请精简写作要求、设定或选段。',
       }
     }
-  }, [project, chapter, task, instruction, requestId, range, provider, lib.version])
+  }, [project, chapter, task, instruction, requestId, range, provider, configId, lib.version])
 
   const running = attempt?.stage === 'checking' || attempt?.stage === 'generating'
   const sourceAtStart = attempt?.source
@@ -244,7 +217,7 @@ export function useGeneration({
     try {
       if (!(await verify(source, control))) return
       if (lib.change((p) => applyGeneration(p, chapter.id, source.plan, attempt.raw ?? text))) {
-        onAccept(source.request.task)
+        onAccept(source.plan.request.task)
       } else setInvalid('草稿无法写入。请检查正文或大纲长度，原文未改变。')
     } finally {
       if (operation.current === control) {

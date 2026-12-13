@@ -7,7 +7,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node.exe "%~dp0scripts\start-ai.mjs"
+node.exe "%~dp0scripts\start-ai.mjs" --open
 if errorlevel 1 (
   pause
   exit /b 1

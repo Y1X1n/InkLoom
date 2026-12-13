@@ -1,46 +1,27 @@
 import type { AiRequest } from '@inkloom/shared'
 import { AiError } from './errors.js'
+import { createSettings } from './settings.js'
 
 type ProviderId = AiRequest['provider']
-export type ProviderStatus = { id: ProviderId; model: string | null; configured: boolean }
+
+export type { ProviderStatus } from './settings.js'
 export type AiRuntime = {
   env: Readonly<Record<string, string | undefined>>
   fetch?: (url: string, init: RequestInit) => Promise<Response>
   timeoutMs?: number
 }
 
-// These are the only destinations. Neither a request nor a project can provide a URL.
-const providers = {
-  openai: { prefix: 'INKLOOM_OPENAI', url: 'https://api.openai.com/v1/chat/completions' },
-  deepseek: { prefix: 'INKLOOM_DEEPSEEK', url: 'https://api.deepseek.com/chat/completions' },
-} as const
-const ids = ['openai', 'deepseek'] as const
-function credential(env: AiRuntime['env'], id: ProviderId) {
-  const key = env[`${providers[id].prefix}_API_KEY`]
-  return key && /^[!-~]{8,512}$/.test(key) ? key : null
+// Neither a project nor an HTTP request may choose an arbitrary upstream.
+const providers: Record<ProviderId, string> = {
+  openai: 'https://api.openai.com/v1/chat/completions',
+  deepseek: 'https://api.deepseek.com/chat/completions',
 }
 export function configureProviders({ env, fetch: send = globalThis.fetch }: AiRuntime) {
-  const secrets = ids.map((id) => credential(env, id)).filter((key) => key !== null)
-  const settings = new Map<ProviderId, { model: string; key: string }>()
-  const status = ids.map((id): ProviderStatus => {
-    const key = credential(env, id)
-    const model = env[`${providers[id].prefix}_MODEL`]
-    if (
-      !key ||
-      !model ||
-      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(model) ||
-      /^(?:sk-|rk-|sess-|gh[opusr]_|github_pat_|AIza|Bearer)/i.test(model) ||
-      secrets.some((secret) => model.includes(secret) || secret.includes(model))
-    )
-      return { id, model: null, configured: false }
-    settings.set(id, { key, model })
-    return { id, model, configured: true }
-  })
-
+  const settings = createSettings(env)
   async function connect(request: AiRequest, signal: AbortSignal) {
     const { provider, messages, maxOutputTokens } = request
-    const config = settings.get(provider)
-    if (!config) throw new AiError('not_configured')
+    const config = settings.current(provider, request.configId)
+    const secrets = settings.secrets()
     // No request ID, task label, hidden prompts, project metadata or unreviewed options.
     const body = JSON.stringify({
       model: config.model,
@@ -55,7 +36,7 @@ export function configureProviders({ env, fetch: send = globalThis.fetch }: AiRu
       secrets.some((secret) => body.includes(secret))
     )
       throw new AiError('invalid_request')
-    const pending = send(providers[provider].url, {
+    const pending = send(providers[provider], {
       method: 'POST',
       headers: {
         Accept: 'text/event-stream',
@@ -101,5 +82,5 @@ export function configureProviders({ env, fetch: send = globalThis.fetch }: AiRu
     }
     return response.body
   }
-  return { status, connect, secrets }
+  return { settings, connect }
 }

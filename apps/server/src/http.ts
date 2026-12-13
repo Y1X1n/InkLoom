@@ -107,7 +107,22 @@ export function createInkLoomServer(
       if (url.pathname.startsWith(ai)) {
         if (url.search) throw new RequestError(400, 'invalid_request')
         if (url.pathname === `${ai}providers` && req.method === 'GET') {
-          json(res, 200, { providers: gateway.status })
+          json(res, 200, { providers: gateway.status() })
+          return
+        }
+        if (
+          req.method === 'POST' &&
+          (url.pathname === `${ai}configure` || url.pathname === `${ai}clear`)
+        ) {
+          const data = await readBody(req, 4096)
+          if (res.destroyed) return
+          if (url.pathname === `${ai}configure`) gateway.configure(data)
+          else gateway.clear(data)
+          json(res, 200, { providers: gateway.status() })
+          return
+        }
+        if (req.method === 'POST' && url.pathname === `${ai}test`) {
+          await gateway.generate(await readBody(req, 4096), res, true)
           return
         }
         if (url.pathname === `${ai}generate` && req.method === 'POST') {

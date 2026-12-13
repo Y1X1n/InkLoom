@@ -1,6 +1,8 @@
 import { z } from 'zod'
+import { autoPilotSchema } from './autopilot.js'
 import { deltaSchema, entityTypeSchema, idSchema, nameSchema } from './delta.js'
 
+export * from './autopilot.js'
 export * from './delta.js'
 export * from './generation.js'
 
@@ -102,6 +104,7 @@ const promotionSchema = z
 export const projectSchema = z
   .object({
     version: z.literal(1),
+    autopilot: autoPilotSchema.optional(),
     id: idSchema,
     title: nameSchema,
     synopsis: z.string().max(10000),

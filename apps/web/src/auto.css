@@ -1,0 +1,229 @@
+.idea-box {
+  margin: 21px 0 9px;
+  padding: 12px 14px;
+  background: var(--paper);
+  border: 1px solid #ccdccc;
+  border-radius: 15px;
+  box-shadow: 0 4px 14px #1738280a;
+}
+.idea-box:focus-within {
+  outline: 2px solid #b7dacb;
+}
+.idea-box textarea {
+  border: 0;
+  padding: 2px 3px;
+  background: transparent;
+  line-height: 1.65;
+  min-height: 72px;
+  max-height: 25vh;
+  resize: none;
+}
+.idea-box textarea:focus-visible {
+  outline: none;
+}
+.idea-box > div,
+.auto-status,
+.resume-banner,
+.auto-actions,
+.provider-line,
+.model-current,
+.auto-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.landing .launch-actions {
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.landing .launch-actions .btn {
+  font-size: 13px;
+  padding: 7px 10px;
+  min-height: 34px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--green);
+}
+.landing .launch-actions .btn:hover {
+  background: var(--mint);
+}
+.model-current {
+  justify-content: flex-start;
+  padding: 8px 12px;
+  color: var(--green);
+  background: var(--mint);
+  font-size: 13px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.model-settings input {
+  width: 100%;
+}
+.auto-studio {
+  overflow-wrap: anywhere;
+}
+.auto-studio .brief {
+  gap: 10px;
+}
+.auto-check {
+  flex-direction: row;
+  justify-content: flex-start;
+  cursor: pointer;
+  gap: 7px;
+}
+.auto-check input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.provider-line {
+  align-items: flex-end;
+}
+.provider-line label {
+  flex: 1;
+}
+.auto-scope {
+  background: #f0f6ef;
+  padding: 15px;
+  font-size: 13px;
+  line-height: 1.65;
+  border-radius: 12px;
+  color: #315548;
+}
+.auto-studio .auto-scope {
+  gap: 8px;
+}
+.auto-scope details {
+  background: #fffefa;
+  padding: 8px 11px;
+}
+.auto-scope .paper {
+  margin-top: 10px;
+}
+.auto-actions {
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  margin: 0 -4px -14px;
+  padding: 12px 4px 14px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.auto-actions > span {
+  color: var(--dim);
+  font-size: 12px;
+}
+.auto-status h3 {
+  font: 600 22px / 1.4 var(--serif);
+}
+.auto-status b {
+  flex-shrink: 0;
+  color: var(--green);
+  font-size: 13px;
+}
+.auto-progress progress {
+  accent-color: var(--green);
+  width: 100%;
+  height: 7px;
+}
+.auto-partial {
+  font: 16px / 1.85 var(--serif);
+  white-space: pre-wrap;
+  max-height: 23dvh;
+  overflow: auto;
+  padding: 13px 16px;
+  border-left: 3px solid #79a992;
+  background: #f2f7f1;
+}
+.auto-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.auto-timeline li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  color: #40594b;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafbf7;
+}
+.auto-timeline li.written {
+  background: #ecf5ee;
+}
+.auto-timeline span {
+  flex: 1;
+}
+.auto-timeline span small {
+  margin-top: 4px;
+}
+.auto-timeline li > small {
+  white-space: nowrap;
+}
+.resume-banner {
+  padding: 8px 20px;
+  background: var(--mint);
+  color: var(--green-dark);
+  font-size: 13px;
+}
+@media (max-width: 1170px) {
+  .top-actions .btn.ghost span {
+    display: none;
+  }
+  .top-actions .btn.ghost {
+    padding: 7px 9px;
+  }
+}
+@media (max-width: 660px) {
+  .studio .topbar .brand {
+    display: none;
+  }
+  .topbar .top-actions .auto-launch {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .resume-banner {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .auto-studio .fields {
+    gap: 10px;
+  }
+  .auto-actions {
+    padding: 10px 2px;
+  }
+  .auto-actions .actions {
+    margin-left: auto;
+  }
+  .auto-status h3 {
+    font-size: 18px;
+  }
+  .auto-partial {
+    font-size: 15px;
+  }
+}
+@media (max-width: 370px) {
+  .topbar .top-actions .auto-launch svg {
+    display: none;
+  }
+  .topbar .top-actions {
+    gap: 1px;
+  }
+  .topbar .switch-book {
+    padding-inline: 0;
+  }
+  .idea-box small {
+    font-size: 10px;
+  }
+  .idea-box .btn {
+    font-size: 12px;
+    padding: 7px;
+  }
+}

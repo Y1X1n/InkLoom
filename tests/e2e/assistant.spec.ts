@@ -135,7 +135,9 @@ test('续写：只发送展示并同意的本支内容，逐块预览，采纳�
   expect(provider.posts).toHaveLength(1)
   const posted = JSON.parse(provider.posts[0] ?? '{}')
   expect(posted).toEqual(approved)
+  expect(posted.configId).toEqual(expect.any(String))
   expect(Object.keys(posted).sort()).toEqual([
+    'configId',
     'maxOutputTokens',
     'messages',
     'provider',

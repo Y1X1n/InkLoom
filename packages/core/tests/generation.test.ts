@@ -95,8 +95,10 @@ describe('准备写作：预览即所发', () => {
   it('拒绝多余字段、额外消息、无效角色和模型参数，保持上游数据边界', () => {
     const { request } = buildGenerationPlan(blank(), 'root', base)
     expect(generationRequestSchema.parse(request)).toEqual(request)
+    const configId = '1bd38931-cd68-4c28-93bc-49cfdd7ca840'
+    expect(aiRequestSchema.safeParse({ ...request, provider: 'openai' }).success).toBe(false)
     for (const provider of ['deepseek', 'openai'])
-      expect(aiRequestSchema.safeParse({ ...request, provider }).success).toBe(true)
+      expect(aiRequestSchema.safeParse({ ...request, provider, configId }).success).toBe(true)
     for (const invalid of [
       { ...request, project: blank() },
       { ...request, provider: 'other' },
@@ -108,7 +110,9 @@ describe('准备写作：预览即所发', () => {
       { ...request, maxOutputTokens: 63 },
     ])
       expect(generationRequestSchema.safeParse(invalid).success).toBe(false)
-    expect(aiRequestSchema.safeParse({ ...request, provider: 'other' }).success).toBe(false)
+    expect(aiRequestSchema.safeParse({ ...request, provider: 'other', configId }).success).toBe(
+      false,
+    )
   })
 
   it('限制视角遮蔽指令、标题、简介、原稿和设定中的隐藏真相，拒绝改写禁区', () => {

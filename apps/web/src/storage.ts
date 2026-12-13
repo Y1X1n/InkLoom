@@ -10,6 +10,7 @@ export type Manuscript = {
   project: Project
   revision: number
   selectedId: string
+  automaticCopy?: boolean
 }
 
 const fallback = '无法访问本地书架。可继续写作，请及时导出项目备份。'
@@ -71,6 +72,7 @@ export async function readBook(id?: string): Promise<Manuscript | null> {
   return {
     project,
     revision: entry.revision,
+    automaticCopy: entry.automaticCopy === true,
     selectedId:
       project.nodes.some((n) => n.id === selected) && typeof selected === 'string'
         ? selected
@@ -92,7 +94,7 @@ export async function writeBook(book: Manuscript): Promise<Summary> {
     const { project, selectedId, revision } = book
     const summary: Summary = {
       id: project.id,
-      title: project.title,
+      title: book.automaticCopy ? `${project.title}（副本）` : project.title,
       chapters: project.nodes.length,
       modified: Date.now(),
     }
@@ -109,7 +111,10 @@ export async function writeBook(book: Manuscript): Promise<Summary> {
         tx.abort()
         return
       }
-      books.put({ project, selectedId, revision: revision + 1 }, project.id)
+      books.put(
+        { project, selectedId, revision: revision + 1, automaticCopy: book.automaticCopy === true },
+        project.id,
+      )
       tx.objectStore('index').put(summary)
       const preferences = tx.objectStore('preferences')
       preferences.put(project.id, 'current')

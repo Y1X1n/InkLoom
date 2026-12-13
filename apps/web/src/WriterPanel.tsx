@@ -4,6 +4,7 @@ import { Check, ListTree, PenLine, Redo, RotateCcw, Sparkles, Square, X } from '
 import { useEffect, useRef } from 'react'
 import { type ProviderId, providerNames } from './aiTransport'
 import { labels } from './graph'
+import { SettingsButton } from './Models'
 import { useGeneration, type WriterInput } from './useGeneration'
 import './writer.css'
 
@@ -106,14 +107,7 @@ export function WriterPanel(props: Props) {
             <span role="status">
               {models.problem || '未配置模型。可离线写作，也可在此预览拟发送的内容。'}
             </span>
-            <details>
-              <summary>如何启用 AI？</summary>
-              <p>
-                在本机 AI 服务进程中配置一组环境变量，重启服务并刷新。不要把密钥写入正文或写作要求。
-              </p>
-              <code>INKLOOM_OPENAI_API_KEY + INKLOOM_OPENAI_MODEL</code>
-              <code>INKLOOM_DEEPSEEK_API_KEY + INKLOOM_DEEPSEEK_MODEL</code>
-            </details>
+            <SettingsButton />
           </div>
         )}
         {!attempt ? (
@@ -196,7 +190,7 @@ export function WriterPanel(props: Props) {
             <details className="writer-request">
               <summary>查看发送内容</summary>
               <p>
-                仅在授权并点击「开始生成」或「重试」后发送。模型服务只接收两段消息和模型参数，编号与任务类型由本机处理。
+                仅在授权并点击「开始生成」或「重试」后发送。模型服务只接收两段消息和模型参数，配置编号与任务类型由本机处理。
               </p>
               {plan.preview.truncated && <p>按预算裁剪了部分上下文，以此处实际消息为准。</p>}
               <div className="writer-source-list">

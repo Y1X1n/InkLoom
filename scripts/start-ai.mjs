@@ -81,7 +81,7 @@ function entryPoint() {
 // Silence every field, including the model ID: a key pasted into the wrong field
 // must not be echoed, put in readline history or included in a diagnostic.
 export async function promptProvider(input, output) {
-  const noTTY = '请从交互终端启动。无终端时仅可使用 --local 启动不接入 AI 的本机版本库。'
+  const noTTY = '--terminal 需要交互终端。可直接运行启动器，再到本机页面里配置模型。'
   if (!input.isTTY || !output.isTTY || typeof input.setRawMode !== 'function')
     throw new StartupError(noTTY)
   const sink = new Writable({
@@ -139,6 +139,8 @@ export function clearProviders(env) {
   for (const provider of ['OPENAI', 'DEEPSEEK']) {
     delete env[`INKLOOM_${provider}_API_KEY`]
     delete env[`INKLOOM_${provider}_MODEL`]
+    delete env[`${provider}_API_KEY`]
+    delete env[`${provider}_MODEL`]
   }
 }
 
@@ -146,24 +148,27 @@ export async function launch(args, input, output) {
   const [major, minor] = process.versions.node.split('.').map(Number)
   if (major < 22 || (major === 22 && minor < 13))
     throw new StartupError('请使用 Node.js 22.13.0 或更高版本。')
-  if (args.length && (args.length !== 1 || args[0] !== '--local'))
-    throw new StartupError('不接受命令行密钥、模型或端口。请直接运行启动器，或指定 --local。')
+  if (
+    args.length > 1 ||
+    (args.length === 1 && !['--local', '--terminal', '--open'].includes(args[0]))
+  )
+    throw new StartupError(
+      '不接受命令行密钥、模型或端口。请直接运行启动器，或单独指定 --terminal、--local 或 --open。',
+    )
   // Explicit opt-in: never inherit a provider or silently change the browser's origin.
   clearProviders(process.env)
-  process.env.INKLOOM_PORT = '13722'
+  process.env.INKLOOM_PORT = '13723'
   const entry = entryPoint()
-  const choice = args[0] === '--local' ? null : await promptProvider(input, output)
+  const choice = args[0] === '--terminal' ? await promptProvider(input, output) : null
   try {
     if (choice) {
       process.env[`INKLOOM_${choice.provider}_MODEL`] = choice.model
       process.env[`INKLOOM_${choice.provider}_API_KEY`] = choice.key
-      output.write(
-        '请在写作台核对将要发送的内容。点击生成才会向所选服务商发送请求，可能产生费用。\n',
-      )
+      output.write('已临时配置模型。测试连接或生成会向服务商发送请求，可能产生费用。\n')
     } else {
-      output.write('仅本机版本库，未启用 AI。\n')
+      output.write('未载入任何模型凭据。可离线写作，或在本机页面中配置模型。\n')
     }
-    output.write('这里与 13721 的书架相互独立。请从原书架导出项目备份后再导入。\n')
+    output.write('这里与旧版 13721、13722 的书架相互独立。请从原书架导出项目备份后再导入。\n')
     await import(pathToFileURL(entry).href)
   } finally {
     clearProviders(process.env)
