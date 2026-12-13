@@ -1,5 +1,7 @@
 const codes = {
   invalid_request: 400,
+  invalid_credentials: 400,
+  config_changed: 409,
   not_configured: 409,
   busy: 409,
   duplicate: 409,

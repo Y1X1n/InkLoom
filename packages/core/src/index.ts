@@ -1,6 +1,18 @@
 export * from '@inkloom/shared'
+export {
+  type AutoProject,
+  autoBudget,
+  createAutoProject,
+  type NewAutoProject,
+  pauseAutoProject,
+  resumeAutoProject,
+  reviseAutoPlan,
+  undoAutoPlan,
+} from './auto/book.js'
+export * from './auto/pipeline.js'
 export * from './consistency/evidence.js'
 export * from './consistency/rules.js'
+export { parseAutoPlan } from './context/automatic.js'
 export { estimateTokens } from './context/budget.js'
 export * from './context/compile.js'
 export * from './generation.js'

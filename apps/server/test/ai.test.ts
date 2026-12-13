@@ -58,15 +58,29 @@ async function open(
     'X-Inkloom-Session': session,
     'Content-Type': 'application/json',
   }
-  const generate = (body: unknown = plan(), options: RequestInit = {}) =>
-    fetch(`${endpoint}generate`, {
+  const list = () => fetch(`${endpoint}providers`, { headers })
+  const initial = (await (await list()).json()) as {
+    providers: Array<{ id: string; configId: string | null }>
+  }
+  const post = (action: string, body: unknown, options: RequestInit = {}) =>
+    fetch(endpoint + action, {
       method: 'POST',
       headers,
       body: typeof body === 'string' ? body : JSON.stringify(body),
       ...options,
     })
-  const list = () => fetch(`${endpoint}providers`, { headers })
-  return { generate, list, headers, endpoint }
+  const generate = (body: unknown = plan(), options: RequestInit = {}) => {
+    if (body && typeof body === 'object' && 'provider' in body && !('configId' in body)) {
+      const id = body.provider
+      return post(
+        'generate',
+        { ...body, configId: initial.providers.find((p) => p.id === id)?.configId ?? randomUUID() },
+        options,
+      )
+    }
+    return post('generate', body, options)
+  }
+  return { generate, list, headers, endpoint, post }
 }
 
 function event(delta: unknown, finish_reason: string | null = null) {
@@ -88,6 +102,179 @@ async function frames(r: Response) {
     .split('\n')
     .map((line) => JSON.parse(line))
 }
+
+describe('process-scoped model settings', () => {
+  const details = { provider: 'openai', model: 'fixture-model-3', apiKey: key }
+  async function configured(api: Awaited<ReturnType<typeof open>>, apiKey = key) {
+    const result = await api.post('configure', { ...details, apiKey })
+    expect(result.status).toBe(200)
+    const text = await result.text()
+    expect(text).not.toContain(apiKey)
+    const status = JSON.parse(text)
+    expect(status.providers[0]).toEqual({
+      id: 'openai',
+      model: details.model,
+      configured: true,
+      configId: expect.any(String),
+    })
+    expect(status.providers[1]).toEqual({
+      id: 'deepseek',
+      model: null,
+      configured: false,
+      configId: null,
+    })
+    return status.providers[0].configId as string
+  }
+
+  test('configures locally, probes a fixed message only after consent, then forgets', async () => {
+    const send = vi.fn(async (_url: string, _init: RequestInit) =>
+      sse(event({ content: 'never display this' }) + finish),
+    )
+    const api = await open(send, {})
+    const before = await (await api.list()).json()
+    const configId = await configured(api)
+    const handle = { provider: details.provider, configId }
+    expect(JSON.stringify(await (await api.list()).json())).not.toContain(key)
+    for (const body of [
+      handle,
+      { ...handle, confirm: false },
+      { ...handle, confirm: true, prompt: 'private' },
+    ]) {
+      expect((await api.post('test', body)).status).toBe(400)
+    }
+    expect(send).not.toHaveBeenCalled()
+    const probe = await api.post('test', { ...handle, confirm: true })
+    expect(await probe.json()).toEqual({ ok: true })
+    expect(send).toHaveBeenCalledOnce()
+    const call = send.mock.calls[0]
+    if (!call) throw new Error('Missing probe')
+    expect(JSON.parse(String(call[1].body))).toEqual({
+      model: details.model,
+      stream: true,
+      max_completion_tokens: 64,
+      store: false,
+      messages: [
+        { role: 'system', content: 'Reply with OK.' },
+        { role: 'user', content: 'OK' },
+      ],
+    })
+    expect(await (await api.post('clear', handle)).json()).toEqual(before)
+    expect(await (await api.list()).json()).toEqual(before)
+    expect(await (await api.generate({ ...plan(), configId })).json()).toEqual({
+      error: 'not_configured',
+    })
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  test('changes authorization on every save, even with the same model or same API key', async () => {
+    const send = vi.fn(async (_url: string, _init: RequestInit) =>
+      sse(event({ content: 'new account' }) + finish),
+    )
+    const api = await open(send, {})
+    const a = await configured(api)
+    const b = await configured(api)
+    const c = await configured(api, other)
+    expect(new Set([a, b, c]).size).toBe(3)
+    for (const configId of [a, b]) {
+      for (const task of ['plan', 'chapter', 'outline', 'rewrite', 'continue']) {
+        expect(await (await api.generate({ ...plan(), task, configId })).json()).toEqual({
+          error: 'config_changed',
+        })
+      }
+      const old = { provider: 'openai', configId }
+      expect((await api.post('test', { ...old, confirm: true })).status).toBe(409)
+      expect((await api.post('clear', old)).status).toBe(409)
+    }
+    expect((await api.post('generate', plan())).status).toBe(400)
+    expect(send).not.toHaveBeenCalled()
+    const request = { ...plan(), task: 'chapter', configId: c }
+    expect(await frames(await api.generate(request))).toEqual([
+      { type: 'delta', text: 'new account' },
+      { type: 'done' },
+    ])
+    const call = send.mock.calls[0]
+    if (!call) throw new Error('Missing generation')
+    expect(new Headers(call[1].headers).get('Authorization')).toBe(`Bearer ${other}`)
+    expect(String(call[1].body)).not.toContain(c)
+    const restarted = await open(send, {})
+    expect((await restarted.generate(request)).status).toBe(409)
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  test('does not change settings on malformed, cross-origin or oversized replacement', async () => {
+    const send = vi.fn(async () => new Response())
+    const api = await open(send, {})
+    const configId = await configured(api)
+    const before = await (await api.list()).json()
+    for (const body of [
+      null,
+      {},
+      'malformed',
+      { ...details, url: 'https://unrelated.invalid' },
+      { ...details, provider: 'constructor' },
+      { ...details, apiKey: 'no' },
+      { ...details, apiKey: 'control\nvalue' },
+      { ...details, apiKey: 'x'.repeat(513) },
+      { ...details, model: key, apiKey: other },
+      { ...details, model: 'invalid model' },
+      { ...details, model: 'sk-example' },
+      { ...details, apiKey: null },
+    ]) {
+      const response = await api.post('configure', body)
+      expect(response.status).toBe(400)
+      expect(await response.text()).not.toContain(key)
+    }
+    for (const action of ['configure', 'clear', 'test']) {
+      expect(
+        (
+          await api.post(
+            action,
+            { ...details, configId },
+            { headers: { ...api.headers, Origin: 'null' } },
+          )
+        ).status,
+      ).toBe(403)
+      expect(
+        (
+          await api.post(action, details, {
+            headers: { ...api.headers, 'X-Inkloom-Session': 'stale' },
+          })
+        ).status,
+      ).toBe(403)
+      expect((await api.post(action, { ...details, apiKey: 'a'.repeat(4200) })).status).toBe(413)
+      expect((await fetch(api.endpoint + action, { headers: api.headers })).status).toBe(404)
+    }
+    expect(await (await api.list()).json()).toEqual(before)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  test('denies credential changes during a connection test and suppresses an upstream key echo', async () => {
+    let complete = () => {}
+    const send = vi.fn(async () =>
+      sse(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            complete = () => {
+              c.enqueue(Buffer.from(event({ content: key }) + finish))
+              c.close()
+            }
+          },
+        }),
+      ),
+    )
+    const api = await open(send, {})
+    const configId = await configured(api)
+    const probe = api.post('test', { provider: details.provider, confirm: true, configId })
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+    expect(await (await api.post('configure', details)).json()).toEqual({ error: 'busy' })
+    expect(
+      await (await api.post('clear', { provider: details.provider, configId })).json(),
+    ).toEqual({ error: 'busy' })
+    complete()
+    expect(await (await probe).json()).toEqual({ error: 'upstream' })
+    expect(send).toHaveBeenCalledOnce()
+  })
+})
 
 describe('local model gateway', () => {
   test('rejects overlap, forwards a cancel mid-stream, then accepts a fresh request', async () => {
@@ -231,8 +418,8 @@ describe('local model gateway', () => {
     expect(list.headers.get('cache-control')).toBe('no-store')
     expect(await list.json()).toEqual({
       providers: [
-        { id: 'openai', model: null, configured: false },
-        { id: 'deepseek', model: null, configured: false },
+        { id: 'openai', model: null, configured: false, configId: null },
+        { id: 'deepseek', model: null, configured: false, configId: null },
       ],
     })
     expect(await (await api.generate()).json()).toEqual({ error: 'not_configured' })
@@ -298,8 +485,18 @@ describe('local model gateway', () => {
       settings.INKLOOM_OPENAI_API_KEY = ''
       expect(await (await list()).json()).toEqual({
         providers: [
-          { id: 'openai', model: env.INKLOOM_OPENAI_MODEL, configured: true },
-          { id: 'deepseek', model: env.INKLOOM_DEEPSEEK_MODEL, configured: true },
+          {
+            id: 'openai',
+            model: env.INKLOOM_OPENAI_MODEL,
+            configured: true,
+            configId: expect.any(String),
+          },
+          {
+            id: 'deepseek',
+            model: env.INKLOOM_DEEPSEEK_MODEL,
+            configured: true,
+            configId: expect.any(String),
+          },
         ],
       })
       const request = plan(provider)

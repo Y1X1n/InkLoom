@@ -23,18 +23,23 @@ import {
   Network,
   PanelLeft,
   PenLine,
+  Play,
   Search,
+  Sparkles,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { AutoStudio } from './AutoStudio'
 import { Bible } from './Bible'
 import { Canvas } from './Canvas'
 import { Editor } from './Editor'
 import { chapterOrder, labels, words } from './graph'
 import { Brand, Dialog, Exports, Landing, NewBook, SearchBooks, Shelf } from './Library'
+import { SettingsButton } from './Models'
 import { Snapshots } from './Snapshots'
+import type { AutoEntry } from './useAutoBook'
 import { nextId, useManuscript, type Workspace } from './useManuscript'
 
 type Overlay = 'snapshots' | 'shelf' | 'new' | 'search' | 'bible' | 'export' | 'delete'
@@ -219,15 +224,25 @@ function BranchActions({
 export function App() {
   const lib = useManuscript()
   const [overlay, setOverlay] = useState<Overlay | null>(null)
+  const [automatic, setAutomatic] = useState<AutoEntry | null>(null)
   const [mode, setMode] = useState<Mode>('write')
   const [focus, setFocus] = useState(false)
   const [hideList, setHideList] = useState(false)
   const [showArchived, setArchived] = useState(true)
   const project = lib.workspace?.project
+  const displayTitle = lib.workspace?.automaticCopy ? `${project?.title}（副本）` : project?.title
   const chapter = project?.nodes.find((n) => n.id === lib.workspace?.selectedId)
   const file = useRef<HTMLInputElement>(null)
   const close = () => setOverlay(null)
   const create = () => setOverlay('new')
+  function compose(idea = '') {
+    close()
+    setAutomatic({ idea })
+  }
+  async function resume() {
+    if (!project?.autopilot || !(await lib.flush())) return
+    setAutomatic({ idea: project.autopilot.spec.premise, resumeId: project.id })
+  }
   const importBook = () => file.current?.click()
   const open = (id: string) => {
     lib.select(id)
@@ -236,7 +251,7 @@ export function App() {
   }
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
-      if (event.isComposing || overlay) return
+      if (event.isComposing || overlay || document.querySelector('dialog[open]')) return
       if (event.key === 'Escape') setFocus(false)
       if (project && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -272,9 +287,10 @@ export function App() {
           }
         }}
       />
-      {lib.error && !overlay && <Notice lib={lib} />}
+      {lib.error && !overlay && !automatic && <Notice lib={lib} />}
       {!project || !chapter ? (
         <Landing
+          compose={compose}
           snapshots={() => setOverlay('snapshots')}
           create={create}
           demo={() => void lib.openDemo()}
@@ -299,13 +315,23 @@ export function App() {
               className="switch-book"
               aria-label="切换作品"
               onClick={() => setOverlay('shelf')}
-              title={project.title}
+              title={displayTitle}
             >
               <BookOpen />
-              <span>{project.title}</span>
+              <span>{displayTitle}</span>
               <ChevronDown />
             </button>
             <div className="top-actions">
+              <button
+                type="button"
+                className="btn primary auto-launch"
+                aria-label="一键创作"
+                onClick={() => compose()}
+              >
+                <Sparkles />
+                一键创作
+              </button>
+              <SettingsButton style="btn ghost" />
               <button
                 className="icon"
                 type="button"
@@ -327,7 +353,7 @@ export function App() {
                 <span>设定库</span>
               </button>
               <button
-                className="btn primary"
+                className="btn"
                 type="button"
                 aria-label="导出与备份"
                 title="导出与备份"
@@ -341,6 +367,18 @@ export function App() {
               </button>
             </div>
           </header>
+          {project.autopilot && project.autopilot.status !== 'complete' && !automatic && (
+            <div className="resume-banner">
+              <span>
+                自动创作已暂停 · 已写 {project.autopilot.completed}/
+                {project.autopilot.spec.chapterCount} 章
+              </span>
+              <button type="button" className="text-link" onClick={() => void resume()}>
+                <Play />
+                继续创作
+              </button>
+            </div>
+          )}
           <div className="story-bar">
             <div className="story-title">
               <button
@@ -407,6 +445,16 @@ export function App() {
           </nav>
         </div>
       )}
+      {automatic && (
+        <AutoStudio
+          lib={lib}
+          entry={automatic}
+          close={() => {
+            setAutomatic(null)
+            setMode('write')
+          }}
+        />
+      )}
       {overlay && (
         <Dialog
           key={overlay}
@@ -423,7 +471,13 @@ export function App() {
             />
           )}
           {overlay === 'shelf' && (
-            <Shelf lib={lib} close={close} create={create} importBook={importBook} />
+            <Shelf
+              lib={lib}
+              close={close}
+              create={create}
+              compose={() => compose()}
+              importBook={importBook}
+            />
           )}
           {overlay === 'new' && <NewBook lib={lib} close={close} />}
           {overlay === 'search' && project && <SearchBooks project={project} open={open} />}

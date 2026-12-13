@@ -17,6 +17,7 @@ import { PassThrough } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { unzipSync } from 'fflate'
 import { allowedAsset } from './portable/start.mjs'
+import { simulate, verifyBook } from './smoke-book.mjs'
 import { verifyPackage } from './start-ai.mjs'
 
 const source = fileURLToPath(import.meta.url)
@@ -25,7 +26,7 @@ const root = realpathSync(dirname(dirname(source)))
 // running, --isolated tests the same verified compiled server on a fresh loopback port.
 const isolated = process.argv.includes('--isolated')
 async function chooseOrigin() {
-  if (!isolated || process.argv[2] === '--child') return 'http://127.0.0.1:13722'
+  if (!isolated || process.argv[2] === '--child') return 'http://127.0.0.1:13723'
   const probe = createServer()
   probe.listen(0, '127.0.0.1')
   await once(probe, 'listening')
@@ -33,7 +34,7 @@ async function chooseOrigin() {
   const closed = once(probe, 'close')
   probe.close()
   await closed
-  assert.ok(port !== 13721 && port !== 13722)
+  assert.ok(![13721, 13722, 13723].includes(port))
   return `http://127.0.0.1:${port}`
 }
 const origin = await chooseOrigin()
@@ -51,31 +52,36 @@ const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 // The packaged launcher and server run in their own process. Give the provider no
 // route to the network, and give the process no access to inherited credentials.
 async function child(mode) {
-  assert.ok(['local', 'openai', 'deepseek'].includes(mode))
+  assert.ok(['local', 'openai', 'deepseek', 'terminal', 'book', 'reopen'].includes(mode))
   const app = realpathSync(process.cwd())
   assert.match(
     relative(root, app).replaceAll('\\', '/'),
     /^\.work\/ai-smoke-[a-zA-Z0-9]+\/墨织 test$/,
   )
-  globalThis.fetch = async (url, init) => {
-    console.log('fake-upstream-call')
-    assert.notEqual(mode, 'local')
-    assert.equal(url, upstream[mode])
-    assert.equal(init.redirect, 'error')
-    assert.equal(new Headers(init.headers).get('Authorization'), `Bearer ${marker}`)
-    const body = JSON.parse(init.body)
-    assert.equal(body.model, model)
-    assert.equal(body.messages[1].content, '虚构的测试段落')
-    assert.ok(!init.body.includes(marker))
-    return new Response(
-      'data: {"choices":[{"index":0,"delta":{"content":"灯"},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
-      { headers: { 'Content-Type': 'text/event-stream' } },
-    )
-  }
+  globalThis.fetch =
+    mode === 'book' || mode === 'reopen'
+      ? simulate(mode, model, marker)
+      : async (url, init) => {
+          console.log('fake-upstream-call')
+          assert.notEqual(mode, 'local')
+          assert.equal(url, upstream[mode === 'terminal' ? 'openai' : mode])
+          assert.equal(init.redirect, 'error')
+          assert.equal(new Headers(init.headers).get('Authorization'), `Bearer ${marker}`)
+          const body = JSON.parse(init.body)
+          assert.equal(body.model, model)
+          if (body.messages[1].content === 'OK') {
+            assert.equal(body.messages[0].content, 'Reply with OK.')
+          } else assert.equal(body.messages[1].content, '虚构的测试段落')
+          assert.ok(!init.body.includes(marker))
+          return new Response(
+            'data: {"choices":[{"index":0,"delta":{"content":"灯"},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          )
+        }
   if (isolated) {
-    if (mode !== 'local') {
-      process.env[`INKLOOM_${mode.toUpperCase()}_API_KEY`] = marker
-      process.env[`INKLOOM_${mode.toUpperCase()}_MODEL`] = model
+    if (mode === 'terminal') {
+      process.env.INKLOOM_OPENAI_API_KEY = marker
+      process.env.INKLOOM_OPENAI_MODEL = model
     }
     await import(pathToFileURL(join(app, server)).href)
     return
@@ -86,7 +92,7 @@ async function child(mode) {
   input.setRawMode = (active) => {
     input.isRaw = active
   }
-  const replies = [mode === 'openai' ? '1' : '2', model, marker]
+  const replies = ['1', model, marker]
   const output = {
     isTTY: true,
     write(text) {
@@ -94,7 +100,9 @@ async function child(mode) {
       if (text.endsWith('：')) queueMicrotask(() => input.write(`${replies.shift()}\r`))
     },
   }
-  await launch(mode === 'local' ? ['--local'] : [], input, output)
+  const args = mode === 'terminal' ? ['--terminal'] : mode === 'local' ? ['--local'] : []
+  await launch(args, input, output)
+  if (mode !== 'terminal') assert.equal(replies.length, 3)
   for (const key of Object.keys(process.env)) assert.ok(!/^INKLOOM_(OPENAI|DEEPSEEK)_/.test(key))
 }
 
@@ -177,16 +185,41 @@ async function probe(mode, manifest) {
   assert.equal((await request(`/${server}`)).status, 404)
   const health = await request('/api/v1/health')
   assert.equal(JSON.parse(health.text).storage, 'sqlite')
-  const info = await request(providers, { headers })
-  assert.equal(info.status, 200)
-  assert.deepEqual(
-    JSON.parse(info.text).providers,
-    Object.keys(upstream).map((id) => ({
-      id,
-      configured: id === mode,
-      model: id === mode ? model : null,
-    })),
-  )
+  const provider = mode === 'terminal' || mode === 'local' ? 'openai' : mode
+  const state = (response, active) => {
+    assert.equal(response.status, 200)
+    const list = JSON.parse(response.text).providers
+    const configId = list.find((item) => item.id === provider)?.configId
+    if (active) assert.match(configId, /^[a-f\d-]{36}$/i)
+    assert.deepEqual(
+      list,
+      Object.keys(upstream).map((id) => ({
+        id,
+        configured: active && id === provider,
+        model: active && id === provider ? model : null,
+        configId: active && id === provider ? configId : null,
+      })),
+    )
+    return configId
+  }
+  const post = (action, body, customHeaders = headers) =>
+    request(`/api/v1/ai/${action}`, {
+      method: 'POST',
+      headers: customHeaders,
+      body: JSON.stringify({ provider, ...body }),
+    })
+  const generate = (configId, suffix) =>
+    post('generate', {
+      configId,
+      requestId: `portable_smoke_${mode}_${suffix}`,
+      task: 'continue',
+      messages: [
+        { role: 'system', content: '测试' },
+        { role: 'user', content: '虚构的测试段落' },
+      ],
+      maxOutputTokens: 128,
+    })
+  let configId = state(await request(providers, { headers }), mode === 'terminal')
   if (mode === 'local') {
     for (const [name, hash] of Object.entries(manifest.assets)) {
       if (!name.startsWith(web) || name === `${web}index.html`) continue
@@ -197,37 +230,44 @@ async function probe(mode, manifest) {
       assert.equal(asset.status, 200)
       assert.equal(digest(Buffer.from(await asset.arrayBuffer())), hash)
     }
-  }
-  const result = await request('/api/v1/ai/generate', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      requestId: `portable_smoke_${mode}`,
-      task: 'continue',
-      provider: mode === 'local' ? 'openai' : mode,
-      messages: [
-        { role: 'system', content: '测试' },
-        { role: 'user', content: '虚构的测试段落' },
-      ],
-      maxOutputTokens: 128,
-    }),
-  })
-  if (mode === 'local') {
+    const result = await generate('10000000-0000-4000-8000-000000000001', 'local')
     assert.equal(result.status, 409)
     assert.equal(JSON.parse(result.text).error, 'not_configured')
-  } else {
-    assert.equal(result.status, 200)
-    assert.deepEqual(
-      result.text
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line)),
-      [{ type: 'delta', text: '灯' }, { type: 'done' }],
-    )
+    return
   }
+  if (mode !== 'terminal') {
+    const settings = { model, apiKey: marker }
+    const wrongOrigin = { ...headers, Origin: 'http://127.0.0.1:13722' }
+    assert.equal((await post('configure', settings, wrongOrigin)).status, 403)
+    assert.equal(
+      (await post('configure', settings, { ...headers, 'X-InkLoom-Session': '' })).status,
+      403,
+    )
+    state(await request(providers, { headers }), false)
+    const first = state(await post('configure', settings), true)
+    configId = state(await post('configure', settings), true)
+    assert.notEqual(first, configId)
+    assert.equal((await post('clear', { configId: first })).status, 409)
+    assert.equal((await post('test', { configId: first, confirm: true })).status, 409)
+    assert.equal((await generate(first, 'stale')).status, 409)
+  }
+  const confirm = await post('test', { configId, confirm: true })
+  assert.equal(confirm.status, 200)
+  assert.deepEqual(JSON.parse(confirm.text), { ok: true })
+  const result = await generate(configId, 'accepted')
+  assert.equal(result.status, 200)
+  assert.deepEqual(
+    result.text
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line)),
+    [{ type: 'delta', text: '灯' }, { type: 'done' }],
+  )
+  state(await post('clear', { configId }), false)
+  assert.equal((await generate(configId, 'cleared')).status, 409)
 }
 
-async function run(app, mode, manifest) {
+async function run(app, mode, manifest, visit) {
   const options = {
     cwd: app,
     windowsHide: true,
@@ -268,7 +308,8 @@ async function run(app, mode, manifest) {
       assert.equal(duplicate.status, 1)
       assert.match(duplicate.stderr, /端口/)
     }
-    await probe(mode, manifest)
+    if (visit) await visit()
+    else await probe(mode, manifest)
   } finally {
     if (proc.pid && proc.exitCode === null && !proc.signalCode) {
       const exited = once(proc, 'exit')
@@ -277,7 +318,8 @@ async function run(app, mode, manifest) {
     }
     assert.ok(!transcript.includes(marker), 'Unexpected token in process output')
   }
-  assert.equal(transcript.match(/fake-upstream-call/g)?.length ?? 0, mode === 'local' ? 0 : 1)
+  const calls = { local: 0, openai: 2, deepseek: 2, terminal: 2, book: 5, reopen: 0 }
+  assert.equal(transcript.match(/fake-upstream-call/g)?.length ?? 0, calls[mode])
   for (const file of readdirSync(join(app, 'data')))
     assert.ok(!readFileSync(join(app, 'data', file)).includes(marker))
 }
@@ -298,11 +340,13 @@ async function smoke() {
   try {
     const app = join(stage, '墨织 test')
     const { manifest, sha } = extract(app, rev)
-    for (const mode of ['local', 'openai', 'deepseek']) await run(app, mode, manifest)
+    for (const mode of ['local', 'openai', 'deepseek', 'terminal']) await run(app, mode, manifest)
+    if (process.argv.includes('--with-browser'))
+      await verifyBook(origin, model, marker, (mode, visit) => run(app, mode, manifest, visit))
     writeFileSync(join(app, server), 'throw new Error("damaged")')
     assert.throws(() => verifyPackage(app), /Corrupt package/)
     console.log(
-      'AI package passed: no-key local mode, port guard, SQLite, same-origin, two synthetic streams, secret isolation and integrity checks.',
+      'AI package passed: no-key local mode, port guard, SQLite, same-origin, in-page setup, connection checks, rotation, stale grants, clearing, synthetic streams, secret isolation and integrity checks.',
     )
     console.log(rev, sha, origin, isolated ? 'isolated server' : 'fixed-port launcher')
   } finally {

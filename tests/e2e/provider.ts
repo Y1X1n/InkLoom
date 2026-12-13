@@ -4,7 +4,7 @@ import { test as base, expect, withArchive } from './studio.js'
 export const generationRoute = '/api/v1/ai/generate'
 export const model = 'mock-writer'
 export const alternate = 'mock-deepseek'
-const sentinel = 'local-only-inkloom-test-sentinel'
+export const sentinel = 'local-only-inkloom-test-sentinel'
 const encoder = new TextEncoder()
 
 // Stub only the transport. The production HTTP handler, provider selection,
@@ -49,7 +49,7 @@ class Reply {
   }
 }
 
-class FakeProvider {
+export class FakeProvider {
   readonly calls: Reply[] = []
   readonly faults: string[] = []
   readonly posts: string[] = []
@@ -107,24 +107,34 @@ export const test = base.extend<{ ai: AssistedStudio; configured: boolean }>({
       : {}
     const leaks: string[] = []
     const checks: Promise<void>[] = []
-    page.on('response', (res) => {
-      if (res.url().endsWith('/api/v1/ai/providers')) {
+    page.context().on('response', (res) => {
+      if (/\/api\/v1\/ai\/(providers|configure|test|clear)$/.test(res.url())) {
         checks.push(
           res
             .text()
             .then((text) => {
-              if (text.includes(sentinel)) leaks.push('provider listing')
+              if (text.includes(sentinel)) leaks.push('configuration response')
             })
             .catch(() => {}),
         )
       }
     })
-    page.on('request', (req) => {
-      if (req.url().endsWith(generationRoute)) provider.posts.push(req.postData() ?? '')
-      if (JSON.stringify([req.url(), req.headers(), req.postData()]).includes(sentinel))
+    page.context().on('request', (req) => {
+      const url = new URL(req.url())
+      if (url.pathname === generationRoute) provider.posts.push(req.postData() ?? '')
+      // Only the local settings POST may carry a key, and only in its body.
+      const setting =
+        req.method() === 'POST' &&
+        url.pathname === '/api/v1/ai/configure' &&
+        url.origin === new URL(page.url()).origin
+      if (
+        JSON.stringify([req.url(), req.headers(), setting ? null : req.postData()]).includes(
+          sentinel,
+        )
+      )
         leaks.push('request')
     })
-    page.on('console', (line) => {
+    page.context().on('console', (line) => {
       if (line.text().includes(sentinel)) leaks.push('console')
     })
     // Persistent state is scoped to this new browser context and synthetic data.
@@ -133,9 +143,7 @@ export const test = base.extend<{ ai: AssistedStudio; configured: boolean }>({
       ':memory:',
       async () => {
         await use({ page, provider })
-        const storage = await page.context().storageState({ indexedDB: true })
-        const session = await page.evaluate(() => JSON.stringify(sessionStorage))
-        rejectSecrets([storage, session, await page.content()])
+        await checkClient(page)
         await Promise.all(checks)
         expect(leaks).toEqual([])
         expect(provider.faults).toEqual([])
@@ -147,4 +155,10 @@ export const test = base.extend<{ ai: AssistedStudio; configured: boolean }>({
 
 export function rejectSecrets(data: unknown) {
   expect(JSON.stringify(data)).not.toContain(sentinel)
+}
+
+export async function checkClient(page: Page) {
+  const storage = await page.context().storageState({ indexedDB: true })
+  const session = await page.evaluate(() => JSON.stringify(sessionStorage))
+  rejectSecrets([storage, session, await page.content()])
 }

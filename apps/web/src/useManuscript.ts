@@ -214,7 +214,7 @@ export function useManuscript() {
   )
 
   const switchTo = useCallback(
-    async (target: string | Project, copy = false) => {
+    async (target: string | Project, copy = false, automaticCopy = false) => {
       if (loadingBook.current) return false
       loadingBook.current = true
       try {
@@ -224,7 +224,12 @@ export function useManuscript() {
         const loaded =
           typeof target === 'string'
             ? await readBook(target)
-            : { project: validateProject(target), revision: 0, selectedId: target.mainHeadId }
+            : {
+                project: validateProject(target),
+                revision: 0,
+                selectedId: target.mainHeadId,
+                automaticCopy,
+              }
         if (!loaded) throw new Error('这部作品不在本地书架中。请重新载入书架。')
         if (before !== sequence.current) {
           setError('切换时有新的编辑，请保存后再试。')
@@ -258,9 +263,11 @@ export function useManuscript() {
       const project = {
         ...original,
         id: nextId(),
-        title: `${original.title.slice(0, 155)}（副本）`,
+        // A checkpoint is bound to the exact title in its approved plan. Mark
+        // restored copies in the shelf only; never change the signed-off material.
+        title: original.autopilot ? original.title : `${original.title.slice(0, 155)}（副本）`,
       }
-      return switchTo(project, copy)
+      return switchTo(project, copy, !!original.autopilot)
     },
     [switchTo],
   )
@@ -366,7 +373,39 @@ export function useManuscript() {
       window.removeEventListener('keydown', key)
     }
   }, [flush])
+  // A whole-book run may advance only after each local checkpoint is durable.
+  // Do not start the next paid request from a divergent or unsaved revision.
+  const savedProject = useCallback(
+    async (id: string) => {
+      const book = current.current
+      if (!book || book.project.id !== id || !(await verifyVersion(sequence.current)))
+        throw new Error('无法确认本地存档，或其他窗口已更新作品。请先核对原稿，再继续。')
+      return book.project
+    },
+    [verifyVersion],
+  )
+  const checkpoint = useCallback(
+    async (prior: Project, next: Project) => {
+      const progress = next.autopilot
+      if (
+        !progress ||
+        next.id !== prior.id ||
+        current.current?.project !== prior ||
+        draft.current ||
+        conflict.current ||
+        changed.current
+      )
+        throw new Error('书稿已变化，未写入本次结果。请核对版本。')
+      const index = Math.max(0, progress.completed - 1)
+      if (!change(() => next, next.nodes[index]?.id ?? next.mainHeadId) || !(await flush()))
+        throw new Error('本地保存失败，已停止请求。请先备份作品。')
+      return savedProject(next.id)
+    },
+    [change, flush, savedProject],
+  )
   return {
+    savedProject,
+    checkpoint,
     workspace,
     version,
     verifyVersion,

@@ -23,7 +23,7 @@ function parse(body: string) {
 }
 
 export function createGateway(runtime: AiRuntime) {
-  const { status, connect, secrets } = configureProviders(runtime)
+  const { settings, connect } = configureProviders(runtime)
   const timeoutMs = Math.min(runtime.timeoutMs ?? 120_000, 120_000)
   const recent = new Map<string, number>()
   let busy = false
@@ -40,23 +40,39 @@ export function createGateway(runtime: AiRuntime) {
     busy = true
   }
 
-  async function generate(raw: string, res: ServerResponse) {
-    const request = parse(raw)
+  function configure(raw: string) {
+    if (busy) throw new AiError('busy')
+    settings.configure(raw)
+  }
+  function clear(raw: string) {
+    if (busy) throw new AiError('busy')
+    settings.clear(raw)
+  }
+  async function generate(raw: string, res: ServerResponse, probe = false) {
+    const request = probe ? settings.probe(raw) : parse(raw)
     if (res.destroyed) return
-    if (!status.some((p) => p.id === request.provider && p.configured))
-      throw new AiError('not_configured')
+    settings.current(request.provider, request.configId)
+    const secrets = settings.secrets()
     claim(request.requestId)
     const controller = new AbortController()
     const { signal } = controller
     const disconnected = () => controller.abort()
     const timedOut = () => controller.abort(new AiError('timeout'))
     res.once('close', disconnected)
-    const timer = setTimeout(timedOut, timeoutMs)
+    const timer = setTimeout(timedOut, probe ? Math.min(timeoutMs, 25000) : timeoutMs)
     const handshake = setTimeout(timedOut, 15_000)
     try {
       const body = await connect(request, signal)
       clearTimeout(handshake)
       signal.throwIfAborted()
+      if (probe) {
+        // Consume a fixed, short test completion privately. No manuscript or response is returned.
+        for await (const _ of readCompletion(body, signal, secrets)) signal.throwIfAborted()
+        signal.throwIfAborted()
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: true }))
+        return
+      }
       res.writeHead(200, {
         'Content-Type': 'application/x-ndjson; charset=utf-8',
         'X-Accel-Buffering': 'no',
@@ -81,5 +97,5 @@ export function createGateway(runtime: AiRuntime) {
       busy = false
     }
   }
-  return { status, generate }
+  return { status: settings.status, generate, configure, clear }
 }
