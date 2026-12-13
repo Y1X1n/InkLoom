@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { deltaSchema, entityTypeSchema, idSchema, nameSchema } from './delta.js'
 
 export * from './delta.js'
+export * from './generation.js'
 
 export const LIMITS = {
   nodes: 5000,
@@ -10,10 +11,12 @@ export const LIMITS = {
   rules: 512,
   versions: 50,
   chapter: 200000,
+  beats: 128,
+  beat: 2000,
   backup: 32 * 1024 * 1024,
 } as const
 const body = z.string().max(LIMITS.chapter)
-const beats = z.array(z.string().max(2000)).max(128)
+const beats = z.array(z.string().max(LIMITS.beat)).max(LIMITS.beats)
 export const versionSchema = z
   .object({
     reason: z.enum(['manual', 'before_ai', 'autosave']),

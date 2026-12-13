@@ -24,7 +24,7 @@ export interface CompiledContext {
   countMethod: 'estimate' | 'cl100k_base'
   blocked: string | null
 }
-const titles = [
+export const CONTEXT_SLOT_TITLES = Object.freeze([
   '红线与文风',
   '有效状态与认知边界',
   '章末衔接',
@@ -32,7 +32,7 @@ const titles = [
   '伏笔与连线',
   '历史事件',
   '祖先链检索',
-]
+])
 const weight = [12, 18, 22, 12, 12, 14, 10]
 function describeWorld(
   project: Project,
@@ -132,11 +132,12 @@ function compile(
   const contract = redact(constitution(project, node))
   const pov = redact(boundary.text)
   const mission = `本章：${node.title}\n${node.beats.map((b) => `· ${b}`).join('\n')}`
+  const excerpt = node.contentMd.slice(-20000).replace(/^[\uDC00-\uDFFF]/u, '')
   const raw = [
     contract,
     [pov, ...describeWorld(project, state, node, path)].filter(Boolean).join('\n'),
     bridge(node, path),
-    [mission, node.contentMd.slice(-20000)].join('\n').trimEnd(),
+    [mission, excerpt].join('\n').trimEnd(),
     references(project, node, path, state).join('\n'),
     memories(path).join('\n'),
     retrieve(project, node, path, state, (options.query ?? '').slice(0, 500)).join('\n'),
@@ -163,19 +164,21 @@ function compile(
       const tail = truncate(source.slice(prefix.length), allowed - count(prefix) - 1, count, true)
       if (tail && count(prefix + tail) <= allowed) text = prefix + tail
     }
-    if (!blocked && index === 3 && source !== text && count(mission) < allowed - 1) {
-      const prefix = `${redact(mission)}\n`
-      const tail = truncate(
-        redact(node.contentMd.slice(-20000)),
-        allowed - count(prefix) - 1,
-        count,
-        true,
-      )
+    if (!blocked && index === 3 && source !== text && excerpt && allowed > 4) {
+      // Long beat lists must not crowd out the last lines the writer needs to continue.
+      const prefix = `${truncate(redact(mission), Math.floor(allowed * 0.6), count)}\n`
+      const tail = truncate(redact(excerpt), allowed - count(prefix) - 1, count, true)
       if (count(prefix + tail) <= allowed) text = prefix + tail
     }
     const tokens = count(text)
     remaining -= tokens
-    return { id: index + 1, title: titles[index] ?? '', text, tokens, truncated: source !== text }
+    return {
+      id: index + 1,
+      title: CONTEXT_SLOT_TITLES[index] ?? '',
+      text,
+      tokens,
+      truncated: source !== text || (index === 3 && excerpt.length !== node.contentMd.length),
+    }
   })
   const messages: CompiledContext['messages'] = slots
     .filter((s) => s.text)

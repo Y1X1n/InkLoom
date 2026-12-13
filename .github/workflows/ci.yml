@@ -44,3 +44,7 @@ jobs:
         run: |
           node scripts/package-portable.mjs
           corepack pnpm test:portable:smoke
+      - name: Verify the local AI + SQLite archive against an isolated fake provider
+        run: |
+          node scripts/package-portable.mjs --ai
+          corepack pnpm test:ai:smoke

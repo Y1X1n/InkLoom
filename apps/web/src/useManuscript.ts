@@ -41,6 +41,33 @@ export function useManuscript() {
   const loadingBook = useRef(false)
   const conflict = useRef(false)
   const sequence = useRef(0)
+  const [version, setVersion] = useState(0)
+  const [checks, setChecks] = useState(0)
+  const advance = useCallback(() => {
+    sequence.current += 1
+    setVersion(sequence.current)
+  }, [])
+
+  // A model request is pinned to a saved revision, not merely matching prose.
+  // Check the browser store too: another tab may have advanced the same book.
+  const verifyVersion = useCallback(async (expected: number) => {
+    const book = current.current
+    const ready = () =>
+      sequence.current === expected &&
+      !changed.current &&
+      !conflict.current &&
+      !loadingBook.current &&
+      !draft.current &&
+      current.current === book
+    if (!book || !ready()) return false
+    setChecks((n) => n + 1)
+    try {
+      const saved = await readBook(book.project.id).catch(() => null)
+      return ready() && saved?.revision === book.revision
+    } finally {
+      setChecks((n) => n - 1)
+    }
+  }, [])
 
   const publish = useCallback((book: Manuscript) => {
     current.current = book
@@ -114,7 +141,7 @@ export function useManuscript() {
   }, [materialize, report])
   const mark = useCallback(
     (now = false) => {
-      sequence.current++
+      advance()
       changed.current = true
       window.clearTimeout(timer.current)
       if (conflict.current) return
@@ -122,7 +149,7 @@ export function useManuscript() {
       if (now) void flush()
       else timer.current = window.setTimeout(() => void flush(), 1500)
     },
-    [flush],
+    [advance, flush],
   )
   const edit = useCallback(
     (patch: NodePatch, chapterId?: string, projectId?: string) => {
@@ -175,7 +202,7 @@ export function useManuscript() {
       try {
         const book = materialize()
         if (!book?.project.nodes.some((n) => n.id === id)) return
-        if (book.selectedId !== id) sequence.current++
+        if (book.selectedId !== id) advance()
         publish({ ...book, selectedId: id })
         if (changed.current) void flush()
         else void rememberChapter(book.project.id, id).catch(() => setError(saveError))
@@ -183,7 +210,7 @@ export function useManuscript() {
         report(caught)
       }
     },
-    [materialize, publish, flush, report],
+    [advance, materialize, publish, flush, report],
   )
 
   const switchTo = useCallback(
@@ -209,7 +236,7 @@ export function useManuscript() {
         setError('')
         setStatus('saved')
         changed.current = false
-        sequence.current++
+        advance()
         publish(loaded)
         if (!loaded.revision) mark(true)
         else
@@ -224,7 +251,7 @@ export function useManuscript() {
         loadingBook.current = false
       }
     },
-    [flush, publish, mark, report],
+    [advance, flush, publish, mark, report],
   )
   const restore = useCallback(
     (original: Project, copy = false) => {
@@ -341,6 +368,9 @@ export function useManuscript() {
   }, [flush])
   return {
     workspace,
+    version,
+    verifyVersion,
+    checking: checks > 0,
     loading,
     catalog,
     error,

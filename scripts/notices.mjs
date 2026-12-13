@@ -17,7 +17,7 @@ function packageLocation(root, importer, dependency) {
 }
 
 // Include notices for the complete web dependency graph, including its browser peers.
-export function thirdPartyNotices(root) {
+export function thirdPartyNotices(root, server = false) {
   const seen = new Set()
   const notices = new Map()
   // The two upstream packages omit their repository licenses from npm tarballs.
@@ -52,13 +52,16 @@ export function thirdPartyNotices(root) {
     }
   }
   visit(join(root, 'apps', 'web'))
+  if (server) visit(join(root, 'apps', 'server'))
   for (const id of supplemental) {
     const license = readFileSync(join(root, 'scripts', 'portable', `${id}.LICENSE.txt`), 'utf8')
     const label = id === 'tiptap' ? '@tiptap/*' : id
     notices.set(label, `${label}\n${license}`)
   }
   return (
-    'InkLoom · Web runtime dependency notices\n\n' +
+    (server
+      ? 'InkLoom · Web and local server dependency notices\n\n'
+      : 'InkLoom · Web runtime dependency notices\n\n') +
     [...notices.keys()]
       .sort()
       .map((key) => notices.get(key))

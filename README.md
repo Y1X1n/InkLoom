@@ -1,43 +1,65 @@
 # InkLoom（墨织）
 
-长篇小说写到岔路口，林渡该上岛，还是留在码头等那封信？在墨织里，从同一章写出两种后续，选一条作为连载主线，另一条留下来随时改。
+> **AI 预发布版 `v0.2.0-beta.1`** · 取自 `feat/ai-writing-studio`。`main` 和 GitHub 的 Latest 指向离线稳定版 `v0.1.0`。要试用 AI，请在[版本列表](https://github.com/Y1X1n/InkLoom/releases)里选预发布版的 `-ai.zip`，或按下文指定分支构建。
 
-![墨织工作台：左侧章节目录，中间从「夜班」分出「上岛」主线和「留港」探索分支，右侧编辑「上岛」正文](docs/inkloom-studio.png)
+**一款让作者决定剧情走向的 AI 小说创作工作台。** 写下第一句，让模型列出本章的节拍，再续写正文或只改其中一段。故事走到岔路口时，从同一章试写两种结局，选一条作为连载主线，另一条留下来随时改。
 
-**墨织是一款本地写作工作台。** 在故事画布上排章节，在写作区写正文、看上下文和核对角色状态。离线提示不调用大模型，不需要 API Key。设计里的多模型生成、向量检索和桌面安装包不是本版功能。
+[跟着一个句子试写第一章](docs/AI_WRITING.md) · [练习两种结局](docs/BRANCH_WALKTHROUGH.md) · [备份与迁移](docs/SAVE_AND_RESTORE.md) · [实现与验证](docs/IMPLEMENTATION.md)
 
-[试写一部五章短篇](docs/BRANCH_WALKTHROUGH.md) · [保存与找回书稿](docs/SAVE_AND_RESTORE.md) · [开发验证与后续计划](docs/IMPLEMENTATION.md)
+## 怎样开始写？
 
-## 在自己的电脑上打开
+> 许澄第一次领回一件还没丢的东西，是个星期二。
 
-### 已有便携压缩包
+在《明天失物招领处》的练习里，先让模型安排三个动作：认出黄伞上的缺口，看见明天的日期，听到门口有人收伞。再让它写到收伞声为止。若最后一句说破了答案，选中那一句改写，保留前文。
 
-准备 Node.js **22.13.0 或更高版本**。把 `InkLoom-…-portable.zip` 完整解压到独立文件夹，在 Windows 双击 `start.cmd`，或在解压后的启动文件所在目录运行 `node start.mjs`。按终端提示打开 [本机工作台](http://127.0.0.1:13721/)。这种方式不需要安装项目依赖，也没有 SQLite 版本库。GitHub 的 **Download ZIP** 下载的是源码，请走下面的构建流程。
+1. **选模型。** 在本机终端配置一个可用的 OpenAI 或 DeepSeek 模型。没有密钥也可以离线写作、整理分支和导出。
+2. **先预览再发。** 在「AI 助手」里选「生成大纲」「续写正文」或「改写选段」。展开「查看发送内容」，核对当前分支的上文、设定、选段和要求。
+3. **决定是否改稿。** 勾选「允许发送本次内容」并点击「开始生成」后，所选服务商才会接收本次写作请求，可能产生费用。生成中可以停止。读完候选稿，点击「采纳草稿」才会写入作品。
+
+![《明天失物招领处》的生成大纲面板：可展开查看发送内容，未勾选允许发送时按钮不可用](docs/inkloom-ai-preview.png)
+
+*发送前的实际界面。图中的 `preview-only` 是本机模拟配置，不是可调用的模型名。截图未使用真实密钥，也没有向服务商发出请求。*
+
+## 选对启动方式
+
+准备 Node.js **22.13.0 或更高版本**和现代浏览器。两个工作台使用不同的浏览器书架。**如果已经有书稿，请先在原地址[导出项目备份](docs/SAVE_AND_RESTORE.md)，再到新地址导入。**
+
+| 我想做什么 | Windows 压缩包 | 从源码构建后 | 默认地址 |
+| :--- | :--- | :--- | :--- |
+| AI 写作，另存本机快照 | 解压 `InkLoom-…-ai.zip`，双击 `start-ai.cmd` | `node scripts/start-ai.mjs` | [13722](http://127.0.0.1:13722/) |
+| 只写作、保留本机快照 | 使用同一个 AI 包，启动时选 0 | 同上，选 0 | [13722](http://127.0.0.1:13722/) |
+| 离线基础工作台 | 解压 `InkLoom-…-portable.zip`，双击 `start.cmd` | `corepack pnpm start` | [13721](http://127.0.0.1:13721/) |
+
+完整解压后可以直接启动，无需安装项目依赖。其他系统在解压目录运行 `node scripts/start-ai.mjs`（AI 包）或 `node start.mjs`（离线包）。GitHub 的 **Download ZIP** 是源码，不是上述运行包。
+
+- AI 启动器会依次询问服务商、模型 ID 和密钥。只在**本机终端的隐藏输入处**输入密钥，不要贴进聊天、网页或书稿。详见[配置、数据范围和故障排查](docs/AI_WRITING.md)。
+- 打开终端显示的地址，写作期间保持终端运行。结束时确认「已保存」，下载项目备份，再在终端按 Ctrl+C。
+- 「离线提示」基于本地规则，不调用大模型。离线包不含模型服务或 SQLite 版本库。
 
 ### 从源码构建
 
-需要 Git、Node.js **22.13.0 或更高版本**、Corepack 和现代浏览器。项目锁定 pnpm **10.34.10**。首次安装会下载依赖；已有源码可在项目根目录从第三条命令开始。
+需要 Git 和 Corepack。项目锁定 pnpm **10.34.10**，首次安装会下载依赖。已检出 `feat/ai-writing-studio` 的用户可在项目根目录从第三条命令开始。
 
 ```sh
-git clone https://github.com/Y1X1n/InkLoom.git
+git clone --branch feat/ai-writing-studio https://github.com/Y1X1n/InkLoom.git
 cd InkLoom
 corepack pnpm install --frozen-lockfile --ignore-scripts
 corepack pnpm build
-corepack pnpm start
+node scripts/start-ai.mjs
 ```
 
-打开 [http://127.0.0.1:13721/](http://127.0.0.1:13721/)，保持终端运行。写完确认「已保存」，再在终端按 Ctrl+C 停止。下次未改代码可直接运行 `corepack pnpm start`。
+如果已安装相同版本的 pnpm，可省略 `corepack`。Windows PowerShell 若限制执行 `.ps1`，可改用 `corepack.cmd`。开发离线界面可运行 `corepack pnpm dev`，与 `corepack pnpm start` 占用同一端口。
 
-- 如果已经装好同版本的 pnpm，可以省略 `corepack`。Windows PowerShell 若阻止执行 `.ps1` 脚本，命令中的 `corepack` 可改为 `corepack.cmd`。
-- 要修改界面，用 `corepack pnpm dev`，它和 `corepack pnpm start` 使用同一端口，二选一。
-- 要把额外快照写入本机 SQLite，构建后改用 `corepack pnpm start:server`，打开 [http://127.0.0.1:13722/](http://127.0.0.1:13722/)。**两个地址不是同一个书架。** 换地址前请先[导出项目备份](docs/SAVE_AND_RESTORE.md)。
+## 在画布上试写两种结局
 
-## 第一次写作
+![墨织工作台：左侧章节目录，中间从「夜班」分出「上岛」主线和「留港」探索分支，右侧编辑「上岛」正文](docs/inkloom-studio.png)
+
+*离线画布示例《雾港的第十三声》：绿色实线通向上岛，橙色虚线保留了留港的可能。*
 
 想先看看效果？点「体验示例」打开《雾港的第十三声》。已有三章「夜班」「上岛」「留港」，你可以接着写「灯塔」或「回信」。如果想从空白作品开始：
 
 1. 选「新建作品」，填入书名，点击「创建作品」。给「开篇」改标题，输入正文。
-2. 点击「续写一章」接到主线末尾。回到开篇，点击「新建分支」写另一种选择。
+2. 点击「续写一章」在主线末尾新建空章。这和模型的「续写正文」不同。回到开篇，点击「新建分支」写另一种选择。
 3. 选中想保留的那条路线的**最后一章**，点击「采纳为主线」。改主意时可「撤销主线切换」。
 4. 打开「导出与备份」。投稿选 TXT 或 Markdown；要保留所有分支和设定，选「导出项目备份」。
 

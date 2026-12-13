@@ -17,11 +17,6 @@
     "preview": {
       "cache": false,
       "persistent": true
-    },
-    "start": {
-      "cache": false,
-      "persistent": true,
-      "passThroughEnv": ["PORT", "INKLOOM_*"]
     }
   },
   "globalPassThroughEnv": ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "SystemRoot"]

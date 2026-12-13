@@ -3,6 +3,7 @@ export * from './consistency/evidence.js'
 export * from './consistency/rules.js'
 export { estimateTokens } from './context/budget.js'
 export * from './context/compile.js'
+export * from './generation.js'
 export {
   addEdge,
   addNode,

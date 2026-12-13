@@ -81,12 +81,28 @@ async function serve(
   }
 }
 
-export async function withArchive(page: Page, file: string, use: (page: Page) => Promise<void>) {
+type TestGateway = {
+  env: Record<string, string>
+  fetch: (url: string, init: RequestInit) => Promise<Response>
+}
+
+export async function withArchive(
+  page: Page,
+  file: string,
+  use: (page: Page) => Promise<void>,
+  // A live server for snapshots must never inherit real provider credentials.
+  gateway: TestGateway = {
+    env: {},
+    fetch: async () => {
+      throw new Error('No provider configured in the offline fixture')
+    },
+  },
+) {
   const { createInkLoomServer } = await import('../../apps/server/src/http.js')
   const { SnapshotArchive } = await import('../../apps/server/src/repositories/archive.js')
   const archive = new SnapshotArchive(file)
   try {
-    await serve(createInkLoomServer(archive, resolve('apps/web/dist')), page, use)
+    await serve(createInkLoomServer(archive, resolve('apps/web/dist'), gateway), page, use)
   } finally {
     archive.close()
   }

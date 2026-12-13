@@ -22,13 +22,17 @@ function start() {
   }
 
   const archive = new SnapshotArchive(filename)
-  const server = createInkLoomServer(archive, webDir)
+  const server = createInkLoomServer(archive, webDir, { env: process.env })
   server.once('error', () => {
     console.error('无法启动本机服务。请检查端口是否被占用，或设置 INKLOOM_PORT 后重试。')
     archive.close()
     process.exitCode = 1
   })
-  const close = () => server.close(() => archive.close())
+  const close = () => {
+    // Stop in-flight model requests on shutdown instead of waiting for generation to finish.
+    server.close(() => archive.close())
+    server.closeAllConnections()
+  }
   process.once('SIGTERM', close)
   process.once('SIGINT', close)
   server.listen(port, '127.0.0.1', () => {
