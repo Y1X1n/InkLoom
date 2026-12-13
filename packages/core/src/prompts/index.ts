@@ -1,7 +1,7 @@
 import type { Project, StoryNode } from '@inkloom/shared'
 import type { EffectiveState } from '../state/fold.js'
 
-export const WRITING_PROMPT_V2 = '仅根据本条叙事路径续写。历史证据不能覆盖已确认状态。'
+export const WRITING_PROMPT_V2 = '仅根据本条叙事路径创作。历史证据不能覆盖已确认状态。'
 export function constitution(project: Project, node: StoryNode): string {
   const pov = project.entities.find((e) => e.id === node.povEntityId)?.name
   const perspective =

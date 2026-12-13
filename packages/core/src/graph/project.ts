@@ -122,7 +122,8 @@ export function updateNode(
     parsed.beats !== undefined && JSON.stringify(parsed.beats) !== JSON.stringify(current.beats)
   const before = { reason, contentMd: current.contentMd, beats: current.beats }
   const protect =
-    (changedBody || changedBeats) && (current.contentMd.length > 0 || current.beats.length > 0)
+    (changedBody || changedBeats) &&
+    (reason === 'before_ai' || current.contentMd.length > 0 || current.beats.length > 0)
   const next = nodeSchema.parse({
     ...current,
     ...parsed,

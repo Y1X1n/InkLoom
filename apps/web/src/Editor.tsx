@@ -7,7 +7,8 @@ import {
   type StoryNode,
   suggestContinuation,
 } from '@inkloom/core'
-import { Fragment, Slice } from '@tiptap/pm/model'
+import { closeHistory } from '@tiptap/pm/history'
+import { Fragment, type ResolvedPos, Slice } from '@tiptap/pm/model'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
@@ -20,13 +21,17 @@ import {
   Minimize2,
   PenLine,
   Save,
+  Sparkles,
+  Undo2,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { labels, words } from './graph'
 import { Inspector, Review } from './Inspector'
 import { Dialog } from './Library'
+import type { ProseRange } from './useGeneration'
 import type { Workspace } from './useManuscript'
+import { WriterPanel } from './WriterPanel'
 
 function documentFrom(text: string) {
   return {
@@ -49,7 +54,23 @@ type Props = {
   openBible: () => void
 }
 type Edit = (patch: NodePatch, chapterId?: string, projectId?: string) => void
-function Prose({ chapter, project, edit }: { chapter: StoryNode; project: Project; edit: Edit }) {
+// TipTap positions use one opening and one closing token for each paragraph.
+// The manuscript uses a single newline. Both index text in UTF-16 code units.
+function offset(position: ResolvedPos) {
+  if (!position.pos) return 0
+  return position.pos - position.index(0) - 1
+}
+function Prose({
+  chapter,
+  project,
+  edit,
+  track,
+}: {
+  chapter: StoryNode
+  project: Project
+  edit: Edit
+  track: (range: ProseRange | null) => void
+}) {
   const [picker, setPicker] = useState(false)
   const [needle, setNeedle] = useState('')
   const [error, setError] = useState('')
@@ -99,6 +120,10 @@ function Prose({ chapter, project, edit }: { chapter: StoryNode; project: Projec
         },
       },
       content: documentFrom(chapter.contentMd),
+      onSelectionUpdate: ({ editor: instance }) => {
+        const { empty, $from, $to } = instance.state.selection
+        track(empty ? null : { start: offset($from), end: offset($to) })
+      },
       onUpdate: ({ editor: instance }) => {
         const lines: string[] = []
         instance.state.doc.forEach((block) => {
@@ -126,7 +151,9 @@ function Prose({ chapter, project, edit }: { chapter: StoryNode; project: Projec
   )
   useEffect(() => {
     if (editor && last.current !== chapter.contentMd) {
+      editor.view.dispatch(closeHistory(editor.state.tr))
       editor.commands.setContent(documentFrom(chapter.contentMd), false)
+      editor.view.dispatch(closeHistory(editor.state.tr))
       last.current = chapter.contentMd
       setPicker(false)
     }
@@ -344,6 +371,16 @@ export function Editor({ lib, chapter, project, setFocus, focus, openBible }: Pr
   const [tip, setTip] = useState('')
   const [direction, setDirection] = useState('')
   const [assist, setAssist] = useState(false)
+  const [writer, setWriter] = useState(false)
+  const [undoVersion, setUndoVersion] = useState<number | null>(null)
+  const activeRange = useRef<ProseRange | null>(null)
+  const [selection, setSelection] = useState<ProseRange | null>(null)
+  function track(range: ProseRange | null) {
+    if (activeRange.current?.start === range?.start && activeRange.current?.end === range?.end)
+      return
+    activeRange.current = range
+    setSelection(range)
+  }
   const parent = project.nodes.find((n) => n.id === chapter.parentId)
   const saveText = {
     saved: '已保存',
@@ -360,6 +397,21 @@ export function Editor({ lib, chapter, project, setFocus, focus, openBible }: Pr
           {labels[chapter.branchStatus]}
         </span>
         <span className="source">{parent ? `承接 ${parent.title}` : '故事起点'}</span>
+        <button
+          type="button"
+          aria-pressed={writer}
+          className="writer-open"
+          title="生成大纲、续写正文或改写选中文字"
+          onClick={() => {
+            if (!writer) {
+              setAssist(false)
+              if (lib.status === 'editing') void lib.flush()
+            }
+            setWriter(!writer)
+          }}
+        >
+          <Sparkles /> AI 助手
+        </button>
         <button
           className="icon"
           type="button"
@@ -409,7 +461,7 @@ export function Editor({ lib, chapter, project, setFocus, focus, openBible }: Pr
             onChange={(e) => lib.edit({ title: e.target.value })}
           />
           <div hidden={tab !== '正文'} className="prose-wrap">
-            <Prose project={project} chapter={chapter} edit={lib.edit} />
+            <Prose project={project} chapter={chapter} edit={lib.edit} track={track} />
           </div>
           {tab === '大纲节拍' && (
             <Outline chapter={chapter} project={project} edit={lib.edit} openBible={openBible} />
@@ -420,6 +472,47 @@ export function Editor({ lib, chapter, project, setFocus, focus, openBible }: Pr
           )}
         </div>
       </div>
+      {writer && (
+        <WriterPanel
+          lib={lib}
+          project={project}
+          chapter={chapter}
+          selection={selection}
+          readSelection={() => activeRange.current}
+          close={() => setWriter(false)}
+          onAccept={(task) => {
+            setUndoVersion(lib.version + 1)
+            setWriter(false)
+            setTab(task === 'outline' ? '大纲节拍' : '正文')
+          }}
+        />
+      )}
+      {!writer &&
+        undoVersion === lib.version &&
+        chapter.versions.at(-1)?.reason === 'before_ai' && (
+          <div className="writer-notice">
+            <span role="status">已采纳草稿</span>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                if (lib.change((p) => restoreVersion(p, chapter.id, chapter.versions.length - 1)))
+                  setUndoVersion(null)
+              }}
+            >
+              <Undo2 />
+              撤销采纳
+            </button>
+            <button
+              type="button"
+              className="icon"
+              aria-label="关闭采纳提示"
+              onClick={() => setUndoVersion(null)}
+            >
+              <X />
+            </button>
+          </div>
+        )}
       {assist && (
         <section className="assistant stack">
           <div className="row">
@@ -483,7 +576,14 @@ export function Editor({ lib, chapter, project, setFocus, focus, openBible }: Pr
           <PenLine />
           {words(chapter)} 字
         </span>
-        <button type="button" onClick={() => setAssist(!assist)} aria-pressed={assist}>
+        <button
+          type="button"
+          onClick={() => {
+            setWriter(false)
+            setAssist(!assist)
+          }}
+          aria-pressed={assist}
+        >
           <Lightbulb />
           离线提示
         </button>
@@ -495,7 +595,7 @@ export function Editor({ lib, chapter, project, setFocus, focus, openBible }: Pr
           aria-label="保存章节"
         >
           {lib.status === 'saved' ? <Check /> : <Save />}
-          <span role="status">{saveText}</span>
+          <span role="status">{lib.checking ? '核对原稿中…' : saveText}</span>
         </button>
       </footer>
       {history && <HistoryDialog chapter={chapter} lib={lib} close={() => setHistory(false)} />}

@@ -9,6 +9,7 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { unzipSync, zipSync } from 'fflate'
@@ -19,6 +20,7 @@ const scripts = dirname(fileURLToPath(import.meta.url))
 const root = realpathSync(dirname(scripts))
 const output = join(root, 'dist')
 const preview = process.argv.includes('--preview')
+const ai = process.argv.includes('--ai')
 function git(...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim()
 }
@@ -50,10 +52,11 @@ function read(name) {
 }
 
 const revision = sourceRevision()
-const folder = `InkLoom-${revision.slice(0, 12)}-portable`
+const folder = `InkLoom-${revision.slice(0, 12)}-${ai ? 'ai' : 'portable'}`
 const entries = {}
 const assets = {}
 const dist = 'apps/web/dist/'
+const web = ai ? dist : 'app/'
 function add(name, bytes) {
   entries[`${folder}/${name}`] = bytes
 }
@@ -68,22 +71,75 @@ for (const node of readdirSync(join(root, dist, 'assets'), { withFileTypes: true
 }
 for (const name of names.sort()) {
   const bytes = read(dist + name)
-  assets[name] = digest(bytes)
-  add(`app/${name}`, bytes)
+  assets[ai ? web + name : name] = digest(bytes)
+  add(web + name, bytes)
 }
-const index = entries[`${folder}/app/index.html`].toString('utf8')
+const index = entries[`${folder}/${web}index.html`].toString('utf8')
 if (!index.includes('src="/assets/') || !index.includes('href="/assets/')) {
   throw new Error('Expected the production application, not the Vite development page.')
 }
 for (const match of index.matchAll(/(?:src|href)="\/([^"]+)"/g)) {
-  if (!Object.hasOwn(assets, match[1])) throw new Error(`Missing web resource: ${match[1]}`)
+  if (!Object.hasOwn(assets, ai ? web + match[1] : match[1]))
+    throw new Error(`Missing web resource: ${match[1]}`)
 }
-for (const name of ['start.mjs', 'start.cmd', 'README.txt']) {
-  const source = read(`scripts/portable/${name}`).toString('utf8')
-  add(name, Buffer.from(source.replace(/\r?\n/g, name === 'start.cmd' ? '\r\n' : '\n')))
+function textEntry(name, source) {
+  const text = read(source).toString('utf8')
+  add(name, Buffer.from(text.replace(/\r?\n/g, name.endsWith('.cmd') ? '\r\n' : '\n')))
 }
-add('manifest.json', Buffer.from(`${JSON.stringify({ revision, assets }, null, 2)}\n`))
-add('THIRD-PARTY-NOTICES.txt', Buffer.from(thirdPartyNotices(root)))
+
+if (ai) {
+  const { build } = await import('esbuild')
+  const server = await build({
+    absWorkingDir: root,
+    entryPoints: ['apps/server/dist/index.js'],
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    charset: 'utf8',
+    bundle: true,
+    write: false,
+    minify: true,
+    legalComments: 'inline',
+    sourcemap: false,
+    metafile: true,
+    logLevel: 'silent',
+  })
+  const imports = Object.values(server.metafile.outputs).flatMap((output) => output.imports)
+  if (
+    server.outputFiles.length !== 1 ||
+    imports.some((item) => !item.external || !isBuiltin(item.path))
+  ) {
+    throw new Error('Server bundle must run with Node built-ins only.')
+  }
+  for (const path of Object.keys(server.metafile.inputs)) {
+    if (
+      !/^(?:(?:apps\/server|packages\/(?:core|shared))\/dist\/|node_modules\/)/.test(path) ||
+      !/\.(?:[mc]?js|json)$/.test(path)
+    ) {
+      throw new Error('Unexpected server input, review before packaging')
+    }
+  }
+  add('apps/server/dist/index.mjs', server.outputFiles[0].contents)
+  textEntry('scripts/start-ai.mjs', 'scripts/start-ai.mjs')
+  textEntry('start-ai.cmd', 'scripts/ai/start-ai.cmd')
+  textEntry('README.txt', 'scripts/ai/README.txt')
+  for (const name of ['apps/server/dist/index.mjs', 'scripts/start-ai.mjs']) {
+    assets[name] = digest(entries[`${folder}/${name}`])
+  }
+} else {
+  for (const name of ['start.mjs', 'start.cmd', 'README.txt'])
+    textEntry(name, `scripts/portable/${name}`)
+}
+const manifest = ai
+  ? {
+      revision,
+      mode: 'ai',
+      version: JSON.parse(read('package.json').toString('utf8')).version,
+      assets,
+    }
+  : { revision, assets }
+add('manifest.json', Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`))
+add('THIRD-PARTY-NOTICES.txt', Buffer.from(thirdPartyNotices(root, ai)))
 
 const archive = zipSync(entries, { level: 7, mtime: new Date(2000, 0, 1) })
 const check = unzipSync(archive)

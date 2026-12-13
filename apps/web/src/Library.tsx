@@ -48,7 +48,7 @@ export function Landing({
       <header>
         <Brand />
         <span className="local-tag">
-          <CloudOff size={15} /> 本地书架 · 不上传稿件
+          <CloudOff size={15} /> 本地书架 · AI 逐次授权
         </span>
       </header>
       <main className="welcome">
@@ -62,9 +62,9 @@ export function Landing({
             许多种<em>可能。</em>
           </h1>
           <p>
-            在画布上推演剧情，在章节里安心写作。
+            让 AI 从你的设定出发，构思、续写、改写。
             <br />
-            试试另一种走向，不必删掉原来的结局。
+            在画布上试写不同结局，采纳前不改原稿。
           </p>
           <div className="launch-actions">
             <button type="button" className="btn primary" onClick={create}>
